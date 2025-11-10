@@ -1,0 +1,53 @@
+[project]
+name = "ai-project"
+version = "0.1.0"
+description = "AI-assisted system for interpreting electrical line diagrams."
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [
+  { name = "Your Team", email = "team@example.com" }
+]
+dependencies = [
+  "numpy>=1.26",
+  "opencv-python>=4.10",
+  "pillow>=9.5",
+  "torch>=2.2",
+  "torchaudio>=2.2",
+  "torchvision>=0.17",
+  "ultralytics>=8.1",
+  "pytesseract>=0.3.10",
+  "pyyaml>=6.0",
+  "networkx>=3.2",
+  "shapely>=2.0",
+  "pydantic>=2.6",
+  "rich>=13.7",
+  "scipy>=1.11",
+  "scikit-image>=0.22",
+  "python-dotenv>=1.0",
+  "tqdm>=4.66",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.2",
+  "ruff>=0.4",
+  "black>=24.4",
+]
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+
+[tool.black]
+line-length = 100
+target-version = ["py310"]
+
+[tool.ruff]
+line-length = 100
+src = ["src"]

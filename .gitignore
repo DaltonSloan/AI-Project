@@ -1,0 +1,16 @@
+.DS_Store
+__pycache__/
+*.pyc
+.venv/
+env/
+.env
+*.log
+*.ckpt
+*.pt
+*.onnx
+data/raw/*
+data/processed/*
+models/
+notebooks/.ipynb_checkpoints/
+logs/
+outputs/
