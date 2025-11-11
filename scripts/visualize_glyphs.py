@@ -31,13 +31,14 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
-    cfg = config.load_runtime_config()
-    detector = GlyphDetector(cfg)
-
-    detections = detector.detect(args.image)
     image = cv2.imread(str(args.image), cv2.IMREAD_COLOR)
     if image is None:
         raise FileNotFoundError(f"Unable to read diagram image: {args.image}")
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+
+    cfg = config.load_runtime_config()
+    detector = GlyphDetector(cfg)
+    detections = detector.detect(gray)
 
     for detection in detections:
         x1, y1, x2, y2 = detection.bounding_box

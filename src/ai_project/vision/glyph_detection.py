@@ -43,11 +43,17 @@ class GlyphDetector:
         self.ring_contrast_reference = runtime_config.get("glyph_ring_contrast_reference", 55.0)
         self.suppression_distance = runtime_config.get("glyph_suppression_distance", 18)
 
-    def detect(self, image_path: Path) -> List[GlyphDetection]:
-        image_path = Path(image_path)
-        gray = cv2.imread(str(image_path), cv2.IMREAD_GRAYSCALE)
-        if gray is None:
-            raise FileNotFoundError(f"Unable to read diagram image: {image_path}")
+    def detect(self, image: Path | np.ndarray) -> List[GlyphDetection]:
+        gray: np.ndarray
+        if isinstance(image, np.ndarray):
+            gray = image
+            if gray.ndim == 3:
+                gray = cv2.cvtColor(gray, cv2.COLOR_BGR2GRAY)
+        else:
+            image_path = Path(image)
+            gray = cv2.imread(str(image_path), cv2.IMREAD_GRAYSCALE)
+            if gray is None:
+                raise FileNotFoundError(f"Unable to read diagram image: {image_path}")
 
         blurred = cv2.GaussianBlur(gray, (5, 5), 0)
         edges = cv2.Canny(blurred, self.edge_low, self.edge_high)
@@ -66,11 +72,14 @@ class GlyphDetector:
         if circles is None:
             return detections
 
+        ring_mask = np.zeros_like(edges, dtype=np.uint8)
+        interior_mask = np.zeros_like(gray, dtype=np.uint8)
+
         for x_float, y_float, r_float in circles[0]:
             x, y, r = int(x_float), int(y_float), int(r_float)
             if not self._circle_within_bounds(gray, x, y, r):
                 continue
-            shape_score = self._circle_shape_score(gray, edges, x, y, r)
+            shape_score = self._circle_shape_score(gray, edges, x, y, r, ring_mask, interior_mask)
             if shape_score is None:
                 continue
             bbox = (x - r, y - r, x + r, y + r)
@@ -135,34 +144,58 @@ class GlyphDetector:
         x: int,
         y: int,
         r: int,
+        ring_mask: np.ndarray,
+        interior_mask: np.ndarray,
     ) -> float | None:
         ring_thickness = max(2, int(r * 0.15))
-        ring_mask = np.zeros_like(edges)
-        cv2.circle(ring_mask, (x, y), r, 255, thickness=ring_thickness)
-        ring_pixels = cv2.countNonZero(ring_mask)
-        if ring_pixels == 0:
+        pad = max(ring_thickness + 2, int(r * 0.25))
+        height, width = gray_image.shape[:2]
+        x1 = max(0, x - r - pad)
+        y1 = max(0, y - r - pad)
+        x2 = min(width, x + r + pad)
+        y2 = min(height, y + r + pad)
+        if x2 <= x1 or y2 <= y1:
             return None
 
-        edge_values = cv2.bitwise_and(edges, edges, mask=ring_mask)
-        edge_count = cv2.countNonZero(edge_values)
+        roi = np.s_[y1:y2, x1:x2]
+        ring_roi = ring_mask[roi]
+        ring_roi.fill(0)
+
+        cv2.circle(ring_mask, (x, y), r, 255, thickness=ring_thickness)
+        ring_pixels = cv2.countNonZero(ring_roi)
+        if ring_pixels == 0:
+            ring_roi.fill(0)
+            return None
+
+        edge_roi = edges[roi]
+        edge_on_ring = cv2.bitwise_and(edge_roi, edge_roi, mask=ring_roi)
+        edge_count = cv2.countNonZero(edge_on_ring)
         edge_ratio = edge_count / float(ring_pixels)
         if edge_ratio < self.min_edge_ratio:
+            ring_roi.fill(0)
             return None
 
         interior_radius = max(1, r - ring_thickness - 1)
         if interior_radius <= 1:
+            ring_roi.fill(0)
             return None
 
-        interior_mask = np.zeros_like(gray_image)
+        gray_roi = gray_image[roi]
+        interior_roi = interior_mask[roi]
+        interior_roi.fill(0)
         cv2.circle(interior_mask, (x, y), interior_radius, 255, thickness=-1)
-        inner_mean = cv2.mean(gray_image, mask=interior_mask)[0]
-        ring_mean = cv2.mean(gray_image, mask=ring_mask)[0]
+        inner_mean = cv2.mean(gray_roi, mask=interior_roi)[0]
+        ring_mean = cv2.mean(gray_roi, mask=ring_roi)[0]
         contrast = inner_mean - ring_mean
         if contrast < self.min_ring_contrast:
+            ring_roi.fill(0)
+            interior_roi.fill(0)
             return None
 
         norm_contrast = max(0.0, min(contrast / self.ring_contrast_reference, 1.0))
         shape_score = float(0.6 * edge_ratio + 0.4 * norm_contrast)
+        ring_roi.fill(0)
+        interior_roi.fill(0)
         return min(shape_score, 1.0)
 
     def _suppress_overlaps(self, detections: List[GlyphDetection]) -> List[GlyphDetection]:
